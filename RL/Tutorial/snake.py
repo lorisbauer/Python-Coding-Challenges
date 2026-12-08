@@ -5,6 +5,8 @@ import random
 from enum import Enum
 import numpy as np
 
+from Pygame.Snake.main import Snake
+
 pygame.init()
 font = pygame.font.Font('arial.ttf', 25)
 
@@ -27,6 +29,10 @@ class Constants:
 
     BLOCK_SIZE = 20
     SPEED = 20
+
+    REWARD_FOOD = 10
+    REWARD_DEATH = -10
+    REWARD_STEP = 0
 
     CLOCK_WISE = (Direction.RIGHT, Direction.DOWN, Direction.LEFT, Direction.UP)
     OFFSETS = {
@@ -72,23 +78,19 @@ class SnakeGameAI:
         self.move(action)
         self.snake.insert(0, self.head)
 
-        reward = 0
-        game_over = False
         if self.is_collision() or self.frame_iteration > 100 * len(self.snake):
-            game_over = True
-            reward = -10
-            return reward, game_over, self.score
+            return self.compute_reward(True, False), True, self.score
 
-        if self.head == self.food:
+        ate_food = self.head == self.food
+        if ate_food:
             self.score += 1
-            reward = 10
             self.place_food()
         else:
             self.snake.pop()
 
         self.update_ui()
         self.clock.tick(Constants.SPEED)
-        return reward, game_over, self.score
+        return self.compute_reward(False, ate_food), False, self.score
 
     def is_collision(self, pt: Point | None = None) -> bool:
         if pt is None:
@@ -97,6 +99,14 @@ class SnakeGameAI:
         out_of_bounds = not (0 <= pt.x <= self.w - Constants.BLOCK_SIZE
                              and 0 <= pt.y <= self.h - Constants.BLOCK_SIZE)
         return out_of_bounds or pt in self.snake[1:]
+
+    @staticmethod
+    def compute_reward(game_over: bool, ate_food: bool) -> int:
+        if game_over:
+            return Constants.REWARD_DEATH
+        if ate_food:
+            return Constants.REWARD_FOOD
+        return Constants.REWARD_STEP
 
     def update_ui(self) -> None:
         self.display.fill(Constants.BLACK)
