@@ -141,14 +141,13 @@ class PCAPlot:
         ax.set(title="scores", xlabel="PC1", ylabel="PC2")
         ax.set_aspect("equal", adjustable="datalim")
 
-def make_data(n=200, loadings=(2, -1, 0), noise=(0.3, 0.3, 0.5), seed=0):
+def make_data(n=200, loadings=(3, -1, 2), noise=(0.3, 0.3, 0.5), seed=0):
     """One hidden factor t, mixed into the features, plus independent noise."""
     rng = np.random.default_rng(seed)
 
     t = rng.normal(size=n)
     E = rng.normal(size=(len(noise), n)).T * noise
     return np.outer(t, loadings) + E
-
 
 def main():
     X = make_data()
@@ -166,7 +165,6 @@ def main():
     plot = PCAPlot(model, X)
     plot.draw()
     plt.show()
-
 
 if __name__ == "__main__":
     main()
