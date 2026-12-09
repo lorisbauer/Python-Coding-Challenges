@@ -5,8 +5,6 @@ import random
 from enum import Enum
 import numpy as np
 
-from Pygame.Snake.main import Snake
-
 pygame.init()
 font = pygame.font.Font('arial.ttf', 25)
 
