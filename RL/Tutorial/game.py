@@ -6,7 +6,7 @@ from enum import Enum
 import numpy as np
 
 pygame.init()
-font = pygame.font.Font('arial.ttf', 25)
+font = pygame.font.SysFont('arial', 25)
 
 class Direction(Enum):
     RIGHT = 1
@@ -41,7 +41,8 @@ class Constants:
     }
 
 class SnakeGameAI:
-    def __init__(self, w: int = 640, h: int = 480):
+    def __init__(self, w: int = 640, h: int = 480, render: bool = True) -> None:
+        self.render: bool = render
         self.food: Point
         self.snake: list[Point]
         self.score: int
@@ -72,6 +73,8 @@ class SnakeGameAI:
             if event.type == pygame.QUIT:
                 pygame.quit()
                 sys.exit()
+            elif event.type == pygame.KEYDOWN and event.key == pygame.K_r:
+                self.render = not self.render
 
         self.move(action)
         self.snake.insert(0, self.head)
@@ -86,8 +89,9 @@ class SnakeGameAI:
         else:
             self.snake.pop()
 
-        self.update_ui()
-        self.clock.tick(Constants.SPEED)
+        if self.render:
+            self.update_ui()
+            self.clock.tick(Constants.SPEED)
         return self.compute_reward(False, ate_food), False, self.score
 
     def is_collision(self, pt: Point | None = None) -> bool:
@@ -149,46 +153,22 @@ class SnakeGameAI:
         self.place_food()
 
     def get_state(self) -> np.ndarray:
-        head = self.snake[0]
-        point_l = Point(head.x - Constants.BLOCK_SIZE, head.y)
-        point_r = Point(head.x + Constants.BLOCK_SIZE, head.y)
-        point_u = Point(head.x, head.y - Constants.BLOCK_SIZE)
-        point_d = Point(head.x, head.y + Constants.BLOCK_SIZE)
+        idx = Constants.CLOCK_WISE.index(self.direction)
 
-        dir_l = self.direction == Direction.LEFT
-        dir_r = self.direction == Direction.RIGHT
-        dir_u = self.direction == Direction.UP
-        dir_d = self.direction == Direction.DOWN
+        def danger(turn: int) -> bool:
+            dx, dy = Constants.OFFSETS[Constants.CLOCK_WISE[(idx + turn) % 4]]
+            return self.is_collision(Point(self.head.x + dx * Constants.BLOCK_SIZE,
+                                           self.head.y + dy * Constants.BLOCK_SIZE))
 
         state = [
-            # Danger straight
-            (dir_r and self.is_collision(point_r)) or
-            (dir_l and self.is_collision(point_l)) or
-            (dir_u and self.is_collision(point_u)) or
-            (dir_d and self.is_collision(point_d)),
-
-            # Danger right
-            (dir_u and self.is_collision(point_r)) or
-            (dir_d and self.is_collision(point_l)) or
-            (dir_l and self.is_collision(point_u)) or
-            (dir_r and self.is_collision(point_d)),
-
-            # Danger left
-            (dir_d and self.is_collision(point_r)) or
-            (dir_u and self.is_collision(point_l)) or
-            (dir_r and self.is_collision(point_u)) or
-            (dir_l and self.is_collision(point_d)),
-
-            # Move direction
-            dir_l,
-            dir_r,
-            dir_u,
-            dir_d,
-
-            # Food location
-            self.food.x < self.head.x,  # food left
-            self.food.x > self.head.x,  # food right
-            self.food.y < self.head.y,  # food up
-            self.food.y > self.head.y   # food down
+            danger(0), danger(1), danger(-1),
+            self.direction == Direction.LEFT,
+            self.direction == Direction.RIGHT,
+            self.direction == Direction.UP,
+            self.direction == Direction.DOWN,
+            self.food.x < self.head.x,
+            self.food.x > self.head.x,
+            self.food.y < self.head.y,
+            self.food.y > self.head.y,
         ]
-        return np.array(state, dtype=int)
+        return np.array(state, dtype=np.float32)

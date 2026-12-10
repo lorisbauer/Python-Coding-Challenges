@@ -3,8 +3,9 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch import Tensor
 import torch.optim as optim
-import os
 import numpy as np
+from numpy.typing import ArrayLike
+from pathlib import Path
 
 
 class LinearQNet(nn.Module):
@@ -19,12 +20,9 @@ class LinearQNet(nn.Module):
         return x
 
     def save(self, file_name: str = "model.pth") -> None:
-        model_folder_path = "./model"
-        if not os.path.exists(model_folder_path):
-            os.mkdir(model_folder_path)
-
-        file_path = os.path.join(model_folder_path, file_name)
-        torch.save(self.state_dict(), file_path)
+        folder = Path("model")
+        folder.mkdir(exist_ok=True)
+        torch.save(self.state_dict(), folder / file_name)
 
 class QTrainer:
     def __init__(self, model: LinearQNet, lr: float, gamma: float):
@@ -34,34 +32,26 @@ class QTrainer:
         self.optimizer = optim.Adam(self.model.parameters(), lr=lr)
         self.criterion = nn.MSELoss()
 
-    def train_step(self, state: np.ndarray, action: list[int], reward: float, next_state: np.ndarray, done: bool):
-        state = torch.tensor(state, dtype=torch.float)
-        next_state = torch.tensor(next_state, dtype=torch.float)
-        action = torch.tensor(action, dtype=torch.long)
-        reward = torch.tensor(reward, dtype=torch.float)
-        # (n, x)
+    def train_step(self, state: ArrayLike, action: ArrayLike, reward: ArrayLike,
+                   next_state: ArrayLike, done: ArrayLike) -> None:
+        states = torch.as_tensor(np.asarray(state), dtype=torch.float32)
+        next_states = torch.as_tensor(np.asarray(next_state), dtype=torch.float32)
+        actions = torch.as_tensor(np.asarray(action), dtype=torch.long)
+        rewards = torch.as_tensor(np.asarray(reward), dtype=torch.float32)
+        dones = torch.as_tensor(np.asarray(done), dtype=torch.bool)
 
-        if len(state.shape) == 1:
-            # (1, x)
-            state = torch.unsqueeze(state, 0)
-            next_state = torch.unsqueeze(next_state, 0)
-            action = torch.unsqueeze(action, 0)
-            reward = torch.unsqueeze(reward, 0)
-            done = (done,)
+        if states.ndim == 1:  # single sample -> batch of 1
+            states, next_states, actions = states.unsqueeze(0), next_states.unsqueeze(0), actions.unsqueeze(0)
+            rewards, dones = rewards.unsqueeze(0), dones.unsqueeze(0)
 
-        # 1: predicted Q values from current state
-        prediction = self.model(state)
+        prediction = self.model(states)
 
-        target = prediction.clone()
-        for idx in range(len(done)):
-            Q_new = reward[idx]
-            if not done[idx]:
-                Q_new = reward[idx] + self.gamma * torch.max(self.model(next_state))
+        with torch.no_grad():
+            next_q = self.model(next_states).max(dim=1).values
+            q_new = rewards + self.gamma * next_q * (~dones)
 
-            target[idx][torch.argmax(action).item()] = Q_new
-
-        # 2: Q_new = r + gamma * max(next_predicted Q value) -> only if not done
-        # prediction[argmax(action)] = Q_new
+        target = prediction.detach().clone()
+        target[torch.arange(len(states)), actions.argmax(dim=1)] = q_new
 
         self.optimizer.zero_grad()
         loss = self.criterion(target, prediction)

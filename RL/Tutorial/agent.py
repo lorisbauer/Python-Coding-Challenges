@@ -1,6 +1,8 @@
 import torch
 import random
 import numpy as np
+import time
+from datetime import timedelta
 from game import SnakeGameAI
 from model import LinearQNet, QTrainer
 from plot import plot
@@ -57,9 +59,9 @@ class Agent:
     def train_short_memory(self, state: np.ndarray, action: list[int], reward: float, next_state: np.ndarray, done: bool) -> None:
         self.trainer.train_step(state, action, reward, next_state, done)
 
-    def get_action(self, state: np.ndarray) -> list[int]:
+    def get_action(self, state: np.ndarray, explore: bool = True) -> list[int]:
         self.epsilon = 80 - self.n_games
-        if random.randint(0, 200) < self.epsilon:
+        if explore and random.randint(0, 200) < self.epsilon:
             move = random.randint(0, 2)
         else:
             with torch.no_grad():
@@ -70,16 +72,16 @@ class Agent:
         final_move[move] = 1
         return final_move
 
-def train():
+def train(game: SnakeGameAI, n_games: int = 200) -> Agent:
     plot_scores: list[int] = []
     plot_mean_scores: list[float] = []
     total_score: float = 0
     record: int = 0
 
     agent = Agent()
-    game = SnakeGameAI()
 
-    while True:
+    start_time = time.perf_counter()
+    while agent.n_games < n_games:
         state_old = game.get_state()
 
         final_move = agent.get_action(state_old)
@@ -99,8 +101,26 @@ def train():
             plot_scores.append(score)
             plot_mean_scores.append(total_score / agent.n_games)
 
-            print(f"Game {agent.n_games} | Score: {score} | Record: {record}")
+            time_passed = timedelta(seconds=int(time.perf_counter() - start_time))
+            print(f"Game {agent.n_games} | Score: {score} | Record: {record} | Time Passed: {time_passed}")
             plot(plot_scores, plot_mean_scores)
 
+    return agent
+
+
+def watch(game: SnakeGameAI, agent: Agent) -> None:
+    game.reset()
+    while True:  # closing the window exits via sys.exit() in play_step
+        _, done, score = game.play_step(agent.get_action(game.get_state(), explore=False))
+        if done:
+            print(f"Score: {score}")
+            game.reset()
+
+
 if __name__ == '__main__':
-    train()
+    game = SnakeGameAI(render=False)
+    agent = train(game, n_games=200)
+    agent.model.save()
+
+    game.render = True
+    watch(game, agent)
