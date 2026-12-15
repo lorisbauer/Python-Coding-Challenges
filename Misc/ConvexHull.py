@@ -3,6 +3,10 @@ import pygame as p
 import pygame.gfxdraw as gfx
 import random
 from typing import NamedTuple
+import matplotlib.pyplot as plt
+import numpy as np
+import math
+
 p.init()
 
 class Constants:
@@ -27,11 +31,14 @@ class Point(NamedTuple):
     y: int
 
 class ConvexHull:
-    def __init__(self):
+    def __init__(self, width : int, height : int) -> None:
         self.pts: list[Point] = list()
         self.hull: list[Point] = list()
         self.lower: list[Point] = list()
         self.upper: list[Point] = list()
+
+        self.width : int = width
+        self.height : int = height
 
     @staticmethod
     def cross(a: Point, b: Point, c: Point) -> int:
@@ -46,8 +53,8 @@ class ConvexHull:
     def add_random(self, n: int, margin: int = 60, avoid: p.Rect | None = None) -> None:
         added = 0
         while added < n:
-            pos = (random.randint(margin, Constants.WIDTH - margin),
-                   random.randint(margin, Constants.HEIGHT - margin))
+            pos = (random.randint(margin, self.width - margin),
+                   random.randint(margin, self.height - margin))
             if avoid is not None and avoid.collidepoint(pos):
                 continue  # resample instead of adding
             self.add_point(pos)
@@ -89,11 +96,67 @@ class ConvexHull:
     def get_hull(self) -> list[Point]:
         return self.hull
 
+    def get_number_of_pts(self) -> int:
+        return len(self.pts)
+
+    def get_number_of_hull_pts(self):
+        return len(self.hull)
+
     def clear(self) -> None:
         self.pts.clear()
         self.hull.clear()
         self.lower.clear()
         self.upper.clear()
+
+class Plotter:
+    def __init__(self) -> None:
+        self.n_min: int = 10
+        self.n_max: int = 50_000
+        self.num_targets: int = 40
+        self.trials: int = 20
+        self.data: list[tuple[float, float]] = []
+        self.convex_hull = ConvexHull(Constants.WIDTH, Constants.HEIGHT)
+
+    def generate_data(self) -> None:
+        targets = np.unique(np.geomspace(self.n_min, self.n_max, self.num_targets).astype(int))
+        n_sum = np.zeros(len(targets))
+        h_sum = np.zeros(len(targets))
+
+        for _ in range(self.trials):
+            self.convex_hull.clear()
+            for k, target in enumerate(targets):
+                missing = int(target) - self.convex_hull.get_number_of_pts()
+                self.convex_hull.add_random(missing, margin=0)
+                self.convex_hull.generate()
+                n_sum[k] += self.convex_hull.get_number_of_pts()
+                h_sum[k] += self.convex_hull.get_number_of_hull_pts()
+
+        self.data = list(zip(n_sum / self.trials, h_sum / self.trials))
+
+    def plot(self) -> None:
+        n = [d[0] for d in self.data]
+        h = [d[1] for d in self.data]
+        ref = [8 / 3 * math.log(x) for x in n]
+
+        fig, ax = plt.subplots(figsize=(8, 5))
+        ax.plot(n, h, color="#2a64d8", lw=1.5, label="measured hull size")
+        ax.plot(n, ref, color="#8a91a0", lw=1.5, ls="--", label=r"$\frac{8}{3}\ln n$")
+
+        ax.set_xscale("log")
+        ax.set_xlabel("number of points  n", color="#2d3444")
+        ax.set_ylabel("hull vertices", color="#2d3444")
+        ax.set_title("Hull size of uniform random points in a square", color="#2d3444")
+
+        ax.grid(True, color="#e3e6ec", lw=0.8)  # recessive grid
+        ax.set_axisbelow(True)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        ax.tick_params(colors="#2d3444")
+        ax.legend(frameon=False, labelcolor="#2d3444")
+
+        fig.tight_layout()
+        plt.show()
+
 
 class Display:
     def __init__(self):
@@ -106,7 +169,7 @@ class Display:
         self.chain_cache: dict = {}
         self.hud_rect = p.Rect(0, 0, 0, 0)
 
-        self.convex_hull = ConvexHull()
+        self.convex_hull = ConvexHull(Constants.WIDTH, Constants.HEIGHT)
 
     def draw_dot(self, pos: Point, r: int, color) -> None:
         x, y = pos
@@ -161,8 +224,8 @@ class Display:
             self.draw_dot(pt, Constants.RADIUS + 2, Constants.HULL_POINT)
 
     def draw_hud(self) -> None:
-        n = len(self.convex_hull.get_points())
-        h = len(self.convex_hull.get_hull())
+        n = self.convex_hull.get_number_of_pts()
+        h = self.convex_hull.get_number_of_hull_pts()
         lines = [f"points: {n}   hull vertices: {h}",
                  "click: add   SPACE: hull   R: 20 random   C: clear"]
         surfs = [self.font.render(t, True, Constants.TEXT) for t in lines]
@@ -217,5 +280,9 @@ class Display:
             self.draw()
 
 if __name__ == "__main__":
-    display = Display()
-    display.main()
+    # display = Display()
+    # display.main()
+
+    plotter = Plotter()
+    plotter.generate_data()
+    plotter.plot()
